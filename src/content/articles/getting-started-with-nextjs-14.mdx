@@ -1,0 +1,163 @@
+---
+id: "article_1"
+title: "Getting Started with Next.js 14"
+slug: "getting-started-with-nextjs-14"
+authorId: "user_1" # Use IDs to link to authors later
+topicId: "cat_1" # Use IDs for categories
+publishedAt: "2024-01-15"
+isPublished: true
+status: "published"
+excerpt: "A beginner's guide to setting up and running your first Next.js 14 application with the App Router."
+---
+
+# Hello World
+
+### URL Structure: `/[...username]` for `@username`
+
+> to let the URL have @ before the usernames. Is it good? do it effect performance?
+
+This is a clever approach to achieve a specific URL aesthetic, but it has some significant drawbacks that you should be aware of.
+
+**How it works:**
+You are correct. A URL like `/users/@alice` would result in `params.username` being an array like `['@alice']`. Your code `username[0]` gets `'@alice'`, and `slice(3)` is attempting to remove the URL-encoded version of `@`, which is `%40`.
+
+**The Drawbacks:**
+
+1.  **Complexity and Brittleness:** Your code is relying on the specific URL encoding (`%40`) of a character. This can be brittle. What if a browser encodes it differently or not at all in some cases? The `slice(3)` is also a "magic number" that isn't immediately obvious. A simpler approach is often better.
+2.  **Unnecessary Array:** You are using a catch-all route `[...username]` which gives you an array, but you only ever care about the first element. This is semantically confusing. A simple dynamic segment `[username]` expects a single value.
+3.  **Potential for Conflicts:** A catch-all route is very "greedy." It will catch `/users/settings/notifications`, resulting in `params.username` being `['settings', 'notifications']`. This can make it difficult to add nested static routes under `/users/` in the future.
+
+**The Better, Simpler Approach: `/[username]`**
+
+The standard and recommended way to handle this is to use a simple dynamic segment and treat the `@` as part of the slug.
+
+1.  **Change Folder Structure:** Rename `[...username]` to `[username]`.
+2.  **The URL:** Your links would still point to `/users/@alice`.
+3.  **Accessing the Param:** Now, `params.username` will be a simple string: `'@alice'`.
+
+**Revised Page Code:**
+
+```typescript
+"use client";
+import {
+	CodeBlock as ShadcnCodeBlock,
+	CodeBlockBody,
+	CodeBlockContent,
+	CodeBlockItem,
+	CodeBlockCopyButton,
+	CodeBlockSelectItem,
+	CodeBlockSelectContent,
+	CodeBlockHeader,
+	CodeBlockFiles,
+	CodeBlockFilename,
+	CodeBlockSelect,
+	CodeBlockSelectTrigger,
+	CodeBlockSelectValue,
+} from "@/components/ui/shadcn-io/code-block";
+import type { BundledLanguage } from "@/components/ui/shadcn-io/code-block";
+
+type CodeProps = {
+	children: React.ReactNode;
+	className?: string;
+} & React.HTMLAttributes<HTMLElement>;
+
+export const ArticleCodeSnippet = ({ children, className, ...props }: CodeProps) => {
+	const match = /language-(\w+)/.exec(className || "");
+
+	if (match) {
+		const language = match[1] as BundledLanguage;
+		const code = String(children).trim();
+		console.log("Lang:", language);
+		return (
+			<ShadcnCodeBlock className="my-4" data={[{ language, filename: "snippet", code }]} defaultValue={language}>
+				<CodeBlockHeader>
+					<CodeBlockFiles>
+						{(item) => (
+							<CodeBlockFilename key={item.language} value={item.language}>
+								{item.filename}
+							</CodeBlockFilename>
+						)}
+					</CodeBlockFiles>
+					<CodeBlockSelect>
+						<CodeBlockSelectTrigger>
+							<CodeBlockSelectValue />
+						</CodeBlockSelectTrigger>
+						<CodeBlockSelectContent>
+							{(item) => (
+								<CodeBlockSelectItem key={item.language} value={item.language}>
+									{item.language}
+								</CodeBlockSelectItem>
+							)}
+						</CodeBlockSelectContent>
+					</CodeBlockSelect>
+					<CodeBlockCopyButton onCopy={() => console.log("Copied code to clipboard")} onError={() => console.error("Failed to copy code to clipboard")} />
+				</CodeBlockHeader>
+				<CodeBlockBody>
+					{(item) => (
+						<CodeBlockItem key={item.language} value={item.language}>
+							<CodeBlockContent language={item.language as BundledLanguage}>{item.code}</CodeBlockContent>
+						</CodeBlockItem>
+					)}
+				</CodeBlockBody>
+			</ShadcnCodeBlock>
+		);
+	}
+
+	// Inline code (children is ReactNode, so just render it)
+	return (
+		<code className="px-1 py-0.5 rounded bg-gray-200 dark:bg-gray-800" {...props}>
+			{children}
+		</code>
+	);
+};
+```
+
+This approach is simpler, more robust, has no performance difference, and is much clearer in its intent. I **strongly recommend** switching to this `[username]` structure.
+
+---
+
+### Architecting the User Profile Page
+
+Now, for the main architecture. A user profile is a perfect candidate for a nested layout with a mix of Server and Client components.
+
+**The Goal:** A central page that shows a user's information, with sub-navigation to view their specific posts, comments, or other activities.
+
+#### 1. The Shared Layout (`app/(users)/[username]/layout.tsx`)
+
+This is the parent container for the entire profile section. It's a **Server Component** because its primary job is to fetch the core user data that will be shared across all profile sub-pages.
+
+**What it does:**
+
+-   Fetches the main user data (`name`, `avatar`, `bio`) based on the `params.username`.
+-   Renders the main profile header and the sidebar navigation.
+-   Renders the `children` prop, which will be the specific sub-page (`page.tsx`, `posts/page.tsx`, etc.).
+
+#### 2. The Sidebar Navigation (`<ProfileSidebarNav>`)
+
+This component needs to know which link is "active," which requires knowing the current URL. This makes it a perfect candidate for a **Client Component**.
+
+**What to include:**
+
+-   **Links to Sub-Pages:** "Profile," "Posts," "Comments," "Likes."
+-   **Active State:** It will use the `usePathname` hook from `next/navigation` to determine which link to highlight.
+
+#### 3. The Sub-Pages
+
+These are the files that will be rendered as the `children` in your layout.
+
+-   **`app/(users)/[username]/page.tsx` (The Main Profile View):**
+
+    -   This is the default view. It's a **Server Component**.
+    -   It could display the user's detailed bio, stats (join date, number of posts), etc.
+    -   It doesn't need to re-fetch the main user data, as the layout already has it. If it needs _additional_ data, it can fetch it here.
+
+-   **`app/(users)/[username]/posts/page.tsx` (The User's Posts):**
+    -   Also a **Server Component**.
+    -   Its job is to `await getPostsByAuthor(cleanUsername)` from your `lib/api.ts`.
+    -   It then maps over the results and renders a list of `<PostCard>` components.
+
+This architecture is efficient and scalable:
+
+-   The core user data is fetched only once in the shared layout.
+-   Each sub-page is responsible only for fetching its own specific data.
+-   Interactivity (like the active link in the sidebar) is isolated to small Client Components, keeping the rest of the page as fast, server-rendered static HTML.
